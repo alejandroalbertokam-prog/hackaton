@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lifeline — Crisis Logistics Command Center</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Spline+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root{
+    --bg:#0a0d12;
+    --panel:#10151d;
+    --panel-2:#151c26;
+    --panel-3:#1a2330;
+    --line:#212c3a;
+    --line-soft:#1a2330;
+    --ink:#e9eff7;
+    --ink-2:#aebccd;
+    --dim:#778799;
+    --accent:#4da3ff;
+    --accent-deep:#2a6fdb;
+    --red:#ff5d6c;
+    --amber:#ffae3d;
+    --yellow:#ffd23f;
+    --green:#3ddc97;
+    --purple:#9d7bff;
+    --teal:#34d6c6;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:'Spline Sans',system-ui,sans-serif;
+    overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  .mono{font-family:'IBM Plex Mono',monospace}
+  .display{font-family:'Space Grotesk',sans-serif}
+
+  /* ----------------- App shell ----------------- */
+  .app{height:100vh;display:flex;flex-direction:column}
+
+  header{
+    flex:none;display:flex;align-items:center;gap:22px;
+    padding:0 20px;height:62px;
+    background:linear-gradient(180deg,#0f141c,#0b0f15);
+    border-bottom:1px solid var(--line);
+  }
+  .logo{display:flex;align-items:center;gap:13px}
+  .mark{
+    width:34px;height:34px;border-radius:9px;flex:none;position:relative;
+    background:linear-gradient(140deg,var(--accent),var(--accent-deep));
+    box-shadow:0 0 0 1px rgba(77,163,255,.35),0 6px 18px rgba(42,111,219,.4);
+    display:grid;place-items:center;
+  }
+  .mark svg{width:20px;height:20px}
+  .brand h1{font-family:'Space Grotesk';font-size:19px;font-weight:700;letter-spacing:-.4px;line-height:1}
+  .brand .sub{font-size:11.5px;color:var(--dim);font-family:'IBM Plex Mono';letter-spacing:.3px;margin-top:3px}
+
+  .scenario{display:flex;align-items:center;gap:10px;padding-left:22px;border-left:1px solid var(--line);height:34px}
+  .scenario .alarm{width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 12px var(--red);animation:pulse 1.4s infinite}
+  .scenario .name{font-size:13px;font-weight:600}
+  .scenario .meta{font-size:11.5px;color:var(--dim);font-family:'IBM Plex Mono'}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+  .controls{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .seg{display:flex;background:var(--panel-2);border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px}
+  .seg button{
+    border:none;background:transparent;color:var(--ink-2);cursor:pointer;
+    font-family:'IBM Plex Mono';font-size:12px;font-weight:500;padding:6px 11px;border-radius:6px;transition:.14s;letter-spacing:.2px;
+  }
+  .seg button.on{background:var(--accent);color:#06101f;font-weight:600}
+  .seg.modeseg button.on{background:var(--green);color:#062014}
+  .seg.modeseg button.on.fcfs{background:var(--amber);color:#241600}
+  .icbtn{
+    display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel-2);
+    color:var(--ink);cursor:pointer;font-family:'Spline Sans';font-size:13px;font-weight:600;
+    padding:8px 13px;border-radius:9px;transition:.14s;
+  }
+  .icbtn:hover{border-color:var(--accent);background:var(--panel-3)}
+  .icbtn svg{width:15px;height:15px}
+  .icbtn.play{background:var(--accent);border-color:var(--accent);color:#06101f;min-width:108px;justify-content:center}
+  .icbtn.play:hover{background:#69b3ff}
+  .icbtn.danger:hover{border-color:var(--red)}
+
+  /* ----------------- Main grid ----------------- */
+  .main{flex:1;display:grid;grid-template-columns:1fr 408px;gap:14px;padding:14px;min-height:0}
+  .leftcol{display:grid;grid-template-rows:1fr 252px;gap:14px;min-height:0}
+  .rightcol{display:grid;grid-template-rows:auto auto 1fr;gap:14px;min-height:0}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-height:0}
+  .panel-h{flex:none;display:flex;align-items:center;gap:10px;padding:12px 15px;border-bottom:1px solid var(--line-soft)}
+  .panel-h h3{font-family:'Space Grotesk';font-size:13.5px;font-weight:600;letter-spacing:.1px}
+  .panel-h .tag{margin-left:auto;font-family:'IBM Plex Mono';font-size:11px;color:var(--dim);display:flex;align-items:center;gap:7px}
+  .panel-h .led{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+  .panel-b{flex:1;min-height:0;position:relative}
+
+  /* ----------------- Map ----------------- */
+  #map{position:absolute;inset:0}
+  .leaflet-container{background:#070b10;font-family:'IBM Plex Mono'}
+  .leaflet-popup-content-wrapper{background:#10151d;color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+  .leaflet-popup-tip{background:#10151d;border:1px solid var(--line)}
+  .leaflet-popup-content{margin:11px 13px;font-family:'Spline Sans';font-size:12.5px;line-height:1.5}
+  .leaflet-popup-content b{font-family:'Space Grotesk'}
+
+  .map-legend{
+    position:absolute;left:14px;bottom:14px;z-index:600;
+    background:rgba(13,18,25,.9);border:1px solid var(--line);border-radius:11px;padding:11px 13px;
+    backdrop-filter:blur(8px);display:flex;flex-direction:column;gap:7px;
+  }
+  .map-legend .lr{display:flex;align-items:center;gap:9px;font-size:11.5px;color:var(--ink-2);font-family:'IBM Plex Mono'}
+  .lg-dot{width:11px;height:11px;border-radius:50%;flex:none}
+  .lg-sq{width:11px;height:11px;border-radius:3px;flex:none}
+  .lg-veh{width:14px;height:11px;border-radius:3px;flex:none;background:var(--accent)}
+
+  .map-clock{
+    position:absolute;right:14px;top:14px;z-index:600;
+    background:rgba(13,18,25,.9);border:1px solid var(--line);border-radius:11px;padding:9px 14px;
+    backdrop-filter:blur(8px);font-family:'IBM Plex Mono';text-align:right;
+  }
+  .map-clock .t{font-size:18px;font-weight:600;letter-spacing:.5px;color:var(--ink)}
+  .map-clock .d{font-size:10.5px;color:var(--dim);margin-top:1px}
+
+  /* Map markers */
+  .need-mk{position:relative;display:grid;place-items:center}
+  .need-mk .ring{position:absolute;inset:0;border-radius:50%;border:2px solid currentColor;opacity:.0}
+  .need-mk.crit .ring{animation:ringpulse 1.5s infinite}
+  @keyframes ringpulse{0%{transform:scale(.6);opacity:.85}100%{transform:scale(1.8);opacity:0}}
+  .need-mk .core{width:15px;height:15px;border-radius:50%;border:2.5px solid #0a0d12;box-shadow:0 0 0 1.5px currentColor,0 2px 6px rgba(0,0,0,.6)}
+  .need-mk.served .core{opacity:.4}
+  .depot-mk{width:18px;height:18px;border-radius:5px;background:var(--accent);border:2.5px solid #0a0d12;box-shadow:0 0 0 1.5px var(--accent),0 0 14px rgba(77,163,255,.5);transform:rotate(45deg)}
+  .veh-mk{width:22px;height:16px;border-radius:4px;background:#fff;border:2px solid #0a0d12;box-shadow:0 0 0 1.5px var(--accent),0 3px 8px rgba(0,0,0,.6);display:grid;place-items:center}
+  .veh-mk svg{width:13px;height:13px}
+  .veh-mk.returning{background:#9fb3c8;box-shadow:0 0 0 1.5px #6b7d91,0 3px 8px rgba(0,0,0,.6)}
+
+  /* ----------------- KPI cards ----------------- */
+  .kpi-grid{display:grid;grid-template-columns:1fr 1fr;gap:11px;padding:13px}
+  .kpi{background:var(--panel-2);border:1px solid var(--line-soft);border-radius:11px;padding:13px 14px;position:relative;overflow:hidden}
+  .kpi .lab{font-size:11.5px;color:var(--ink-2);font-weight:500}
+  .kpi .val{font-family:'Space Grotesk';font-size:30px;font-weight:600;line-height:1;margin-top:9px;letter-spacing:-.5px;display:flex;align-items:baseline;gap:5px}
+  .kpi .val .u{font-size:13px;color:var(--dim);font-family:'IBM Plex Mono';font-weight:400}
+  .kpi .delta{position:absolute;top:13px;right:13px;font-family:'IBM Plex Mono';font-size:11px;font-weight:500;padding:2px 7px;border-radius:20px}
+  .kpi .delta.good{color:var(--green);background:rgba(61,220,151,.12)}
+  .kpi .delta.bad{color:var(--red);background:rgba(255,93,108,.12)}
+  .kpi .delta.flat{color:var(--dim);background:rgba(120,135,153,.1)}
+
+  /* chart */
+  .chart-wrap{padding:13px 15px 15px}
+  .chart-top{display:flex;align-items:center;gap:16px;margin-bottom:9px}
+  .chart-top h3{font-family:'Space Grotesk';font-size:13.5px;font-weight:600}
+  .chart-leg{margin-left:auto;display:flex;gap:13px;font-family:'IBM Plex Mono';font-size:10.5px;color:var(--ink-2)}
+  .chart-leg span{display:flex;align-items:center;gap:6px}
+  .chart-leg i{width:11px;height:3px;border-radius:2px;display:inline-block}
+  #chart{width:100%;height:84px;display:block}
+
+  /* feed */
+  .feed{flex:1;min-height:0;overflow:auto;padding:8px 8px 8px 14px;display:flex;flex-direction:column;gap:2px}
+  .ev{display:flex;gap:11px;padding:9px 8px;border-radius:9px;animation:slidein .35s ease both}
+  .ev:hover{background:var(--panel-2)}
+  @keyframes slidein{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
+  .ev .stripe{width:2.5px;border-radius:2px;flex:none;align-self:stretch}
+  .ev .ico{width:26px;height:26px;border-radius:7px;flex:none;display:grid;place-items:center;margin-top:1px}
+  .ev .ico svg{width:14px;height:14px}
+  .ev .body{flex:1;min-width:0}
+  .ev .ttl{font-size:12.5px;font-weight:600;line-height:1.35}
+  .ev .ttl b{font-weight:600}
+  .ev .det{font-size:11px;color:var(--dim);font-family:'IBM Plex Mono';margin-top:3px;line-height:1.4}
+  .ev .time{font-family:'IBM Plex Mono';font-size:10.5px;color:var(--dim);flex:none;margin-top:2px}
+  .ev .score{display:inline-flex;align-items:center;gap:4px;font-family:'IBM Plex Mono';font-size:10px;color:var(--accent);background:rgba(77,163,255,.1);padding:1px 6px;border-radius:5px;margin-left:6px}
+
+  /* fleet table */
+  .fleet{flex:1;min-height:0;overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  thead th{position:sticky;top:0;background:var(--panel);text-align:left;font-family:'IBM Plex Mono';font-size:10.5px;font-weight:500;text-transform:uppercase;letter-spacing:.6px;color:var(--dim);padding:10px 14px;border-bottom:1px solid var(--line-soft);z-index:2}
+  tbody td{padding:10px 14px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
+  tbody tr:hover{background:var(--panel-2)}
+  .unit-name{font-weight:600;display:flex;align-items:center;gap:9px}
+  .unit-name .vdot{width:8px;height:8px;border-radius:2px;flex:none}
+  .st{font-family:'IBM Plex Mono';font-size:11px;font-weight:500;padding:3px 9px;border-radius:20px;display:inline-block}
+  .st.idle{color:var(--dim);background:rgba(120,135,153,.12)}
+  .st.enroute{color:var(--accent);background:rgba(77,163,255,.13)}
+  .st.returning{color:var(--ink-2);background:rgba(174,188,205,.1)}
+  .td-target{color:var(--ink-2)}
+  .td-target.none{color:var(--dim)}
+  .bar{height:5px;border-radius:3px;background:var(--panel-3);overflow:hidden;width:62px}
+  .bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
+  .eta{font-family:'IBM Plex Mono';color:var(--ink-2)}
+  .urgtag{font-family:'IBM Plex Mono';font-size:10px;font-weight:600;padding:2px 7px;border-radius:5px;text-transform:uppercase;letter-spacing:.4px}
+  .urgtag.u3{color:var(--red);background:rgba(255,93,108,.13)}
+  .urgtag.u2{color:var(--amber);background:rgba(255,174,61,.13)}
+  .urgtag.u1{color:var(--yellow);background:rgba(255,210,63,.12)}
+
+  .mode-banner{
+    flex:none;display:flex;align-items:center;gap:11px;padding:11px 15px;font-size:12.5px;
+    border-bottom:1px solid var(--line-soft);background:var(--panel-2);color:var(--ink-2);
+  }
+  .mode-banner .bdot{width:8px;height:8px;border-radius:50%;flex:none}
+  .mode-banner b{color:var(--ink)}
+
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:#26334478;border-radius:5px;border:2px solid var(--panel)}
+  ::-webkit-scrollbar-thumb:hover{background:#36475c}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  @media(max-width:1180px){
+    body{overflow:auto}
+    .app{height:auto}
+    .main{grid-template-columns:1fr}
+    .leftcol{grid-template-rows:480px 252px}
+    #map{position:absolute}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ============ HEADER ============ -->
+  <header>
+    <div class="logo">
+      <div class="mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#06101f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2 5 4-13 2 8h6"/></svg>
+      </div>
+      <div class="brand">
+        <h1 class="display">Lifeline</h1>
+        <div class="sub">Crisis Logistics Command</div>
+      </div>
+    </div>
+    <div class="scenario">
+      <span class="alarm"></span>
+      <div>
+        <div class="name">Severe Flood Response</div>
+        <div class="meta">Greater Bilbao &middot; Sector 4 active</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="icbtn play" id="playBtn">
+        <svg id="playIco" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <span id="playTxt">Start</span>
+      </button>
+      <div class="seg" id="speedSeg">
+        <button data-sp="1" class="on">1&times;</button>
+        <button data-sp="2">2&times;</button>
+        <button data-sp="4">4&times;</button>
+      </div>
+      <div class="seg modeseg" id="modeSeg">
+        <button data-mode="optimized" class="on">Optimized</button>
+        <button data-mode="fcfs" class="fcfs">First come</button>
+      </div>
+      <button class="icbtn" id="injectBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        Inject incident
+      </button>
+      <button class="icbtn danger" id="resetBtn" title="Reset simulation">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ============ MAIN ============ -->
+  <div class="main">
+    <!-- LEFT -->
+    <div class="leftcol">
+      <div class="panel">
+        <div class="panel-h">
+          <h3>Live operations map</h3>
+          <span class="tag"><span class="led"></span> tracking <span id="vehCount">0</span> units</span>
+        </div>
+        <div class="panel-b">
+          <div id="map"></div>
+          <div class="map-clock">
+            <div class="t" id="simClock">+00:00</div>
+            <div class="d">elapsed mission time</div>
+          </div>
+          <div class="map-legend">
+            <div class="lr"><span class="lg-dot" style="background:var(--red)"></span> Critical need</div>
+            <div class="lr"><span class="lg-dot" style="background:var(--amber)"></span> High / medium need</div>
+            <div class="lr"><span class="lg-veh"></span> Relief unit en route</div>
+            <div class="lr"><span class="lg-sq" style="background:var(--accent);transform:rotate(45deg)"></span> Supply depot</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-h">
+          <h3>Fleet &amp; active dispatches</h3>
+          <span class="tag" id="fleetTag">0 of 0 deployed</span>
+        </div>
+        <div class="fleet">
+          <table>
+            <thead><tr><th>Unit</th><th>Status</th><th>Assignment</th><th>Priority</th><th>Load</th><th>ETA</th><th>Match</th></tr></thead>
+            <tbody id="fleetBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT -->
+    <div class="rightcol">
+      <div class="panel">
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="lab">Open needs</div>
+            <div class="val" id="kOpen">0</div>
+            <div class="delta flat" id="dOpen">live</div>
+          </div>
+          <div class="kpi">
+            <div class="lab">People reached</div>
+            <div class="val" id="kReached">0</div>
+            <div class="delta good" id="dReached">&uarr;</div>
+          </div>
+          <div class="kpi">
+            <div class="lab">Avg response</div>
+            <div class="val" id="kResp">0<span class="u">min</span></div>
+            <div class="delta flat" id="dResp">&mdash;</div>
+          </div>
+          <div class="kpi">
+            <div class="lab">Fleet utilization</div>
+            <div class="val" id="kUtil">0<span class="u">%</span></div>
+            <div class="delta flat" id="dUtil">&mdash;</div>
+          </div>
+        </div>
+        <div class="mode-banner" id="modeBanner">
+          <span class="bdot" style="background:var(--green)"></span>
+          <span id="modeBannerTxt"><b>Optimized dispatch.</b> Units routed by urgency, distance and capacity.</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="chart-wrap">
+          <div class="chart-top">
+            <h3>Demand vs delivery</h3>
+            <div class="chart-leg">
+              <span><i style="background:var(--red)"></i>Open needs</span>
+              <span><i style="background:var(--green)"></i>People reached</span>
+            </div>
+          </div>
+          <canvas id="chart"></canvas>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-h">
+          <h3>Operations log</h3>
+          <span class="tag"><span class="led"></span> real time</span>
+        </div>
+        <div class="feed" id="feed"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ====================================================================
+   LIFELINE — Crisis Logistics Command Center
+   Client-side discrete-event simulation + dispatch optimization engine.
+   ==================================================================== */
+
+/* ---------- Geography (Greater Bilbao) ---------- */
+const CENTER=[43.256,-2.934];
+const DEPOTS=[
+  {id:'D1',name:'Central Supply Depot', lat:43.2585,lng:-2.9230},
+  {id:'D2',name:'Harbor Logistics Base', lat:43.2470,lng:-2.9710},
+  {id:'D3',name:'North Distribution Hub', lat:43.2735,lng:-2.9290},
+];
+/* spawn zones for needs */
+const ZONES=[
+  {name:'North Quarter',   lat:43.2705,lng:-2.9360},
+  {name:'Old Town',        lat:43.2560,lng:-2.9235},
+  {name:'Harbor Front',    lat:43.2455,lng:-2.9650},
+  {name:'Hillside',        lat:43.2790,lng:-2.9085},
+  {name:'Station District',lat:43.2620,lng:-2.9460},
+  {name:'Riverside',       lat:43.2520,lng:-2.9540},
+  {name:'Abando',          lat:43.2615,lng:-2.9305},
+];
+
+/* ---------- Resource categories ---------- */
+const ICONS={
+  water:'<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/>',
+  food:'<path d="M5 3v8M3 3v5a2 2 0 0 0 4 0V3M5 11v10"/><path d="M17 3c-2 0-3 2-3 5s1 4 3 4v9"/>',
+  medical:'<path d="M12 6v12M6 12h12"/>',
+  shelter:'<path d="M4 11l8-6 8 6"/><path d="M6 10v9h12v-9"/>',
+  power:'<path d="M13 3 4 14h7l-1 7 9-11h-7z"/>',
+  transport:'<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="1.6"/><circle cx="17.5" cy="18" r="1.6"/>'
+};
+const CATS={
+  water:{label:'Water',color:'#46b3ff'},
+  food:{label:'Food &amp; meals',color:'#ffc24d'},
+  medical:{label:'Medical supplies',color:'#ff5d6c'},
+  shelter:{label:'Shelter kits',color:'#9d7bff'},
+  power:{label:'Power &amp; generators',color:'#3ddc97'},
+  transport:{label:'Transport',color:'#34d6c6'},
+};
+const CATKEYS=Object.keys(CATS);
+function catIcon(cat,color,sz){
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:${sz}px;height:${sz}px">${ICONS[cat]}</svg>`;
+}
+
+const URG={3:{l:'Critical',k:'u3',c:'var(--red)',raw:'#ff5d6c'},2:{l:'High',k:'u2',c:'var(--amber)',raw:'#ffae3d'},1:{l:'Medium',k:'u1',c:'var(--yellow)',raw:'#ffd23f'}};
+
+const ORGS={
+  shelter:['Riverside Emergency Shelter','Hillside Care Home','Astoria Refuge Point','St. Marina Hostel'],
+  water:['North Quarter Aid Point','Station Water Post','Abando Relief Tent','Harbor Hydration Hub'],
+  medical:['Field Clinic Tent B','Mobile ICU Unit 2','Old Town First Aid','Riverside Triage'],
+  food:['Station Soup Kitchen','Community Meal Hub','Hillside Food Bank','Harbor Canteen'],
+  power:['Hillside Care Home','Dialysis Center','North Comms Tower','Pump Station 7'],
+  transport:['Harbor Evacuation Group','Hillside Mobility Aid','Elderly Transfer Unit','Flood Rescue Team'],
+};
+
+/* ---------- Simulation state ---------- */
+/* TIME_SCALE slows the whole clock so the action reads clearly.
+   Lower = calmer. 1x, 2x and 4x all multiply this base. */
+const TIME_SCALE=0.34;
+let sim={t:0, running:false, speed:1, mode:'optimized'};
+let needs=[], vehicles=[], feed=[];
+let nid=1, evid=1;
+let kpi={reached:0, dispatches:0, resp:[]};
+let history=[];
+let prev={open:null,resp:null,util:null};
+let tickCount=0;
+
+/* ---------- Helpers ---------- */
+function km(a,b){const dx=(a[0]-b[0])*111.1, dy=(a[1]-b[1])*Math.cos(a[0]*Math.PI/180)*111.1; return Math.hypot(dx,dy);}
+function rnd(a,b){return a+Math.random()*(b-a);}
+function pick(arr){return arr[Math.floor(Math.random()*arr.length)];}
+function clock(t){const m=Math.floor(t); const h=Math.floor(m/60); const mm=m%60; return '+'+String(h).padStart(2,'0')+':'+String(mm).padStart(2,'0');}
+
+/* ---------- Map ---------- */
+let map, needLayer, vehLayer, routeLayer, depotLayer;
+function initMap(){
+  map=L.map('map',{zoomControl:false,attributionControl:false,preferCanvas:false}).setView(CENTER,13);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19,subdomains:'abcd'}).addTo(map);
+  routeLayer=L.layerGroup().addTo(map);
+  needLayer=L.layerGroup().addTo(map);
+  depotLayer=L.layerGroup().addTo(map);
+  vehLayer=L.layerGroup().addTo(map);
+  DEPOTS.forEach(d=>{
+    L.marker([d.lat,d.lng],{icon:L.divIcon({className:'',html:`<div class="depot-mk"></div>`,iconSize:[18,18],iconAnchor:[9,9]})})
+      .bindPopup(`<b>${d.name}</b><br>Supply depot`).addTo(depotLayer);
+  });
+}
+
+/* ---------- Fleet setup ---------- */
+const VNAMES=['Alpha','Bravo','Charlie','Delta','Echo','Foxtrot','Golf','Hotel'];
+function makeFleet(){
+  vehicles=[];
+  let i=0;
+  DEPOTS.forEach((d,di)=>{
+    const count = di===0?3:2; // 7 units total
+    for(let k=0;k<count;k++){
+      vehicles.push({
+        id:'U'+(i+1), name:'Unit '+VNAMES[i],
+        home:d, lat:d.lat, lng:d.lng,
+        status:'idle', cap:Math.round(rnd(80,140)/10)*10,
+        need:null, route:null, prog:0, dur:0, kmh:rnd(38,52)
+      });
+      i++;
+    }
+  });
+  document.getElementById('vehCount').textContent=vehicles.length;
+}
+
+/* ---------- Bezier route sampler (gentle arc) ---------- */
+function buildRoute(a,b){
+  const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  const dx=b[0]-a[0], dy=b[1]-a[1];
+  const off=0.12;
+  const ctrl=[mid[0]-dy*off, mid[1]+dx*off];
+  const pts=[]; const N=26;
+  for(let i=0;i<=N;i++){
+    const t=i/N, mt=1-t;
+    pts.push([mt*mt*a[0]+2*mt*t*ctrl[0]+t*t*b[0], mt*mt*a[1]+2*mt*t*ctrl[1]+t*t*b[1]]);
+  }
+  // cumulative distance
+  let cum=[0];
+  for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+km(pts[i-1],pts[i]));
+  return {pts,cum,len:cum[cum.length-1]};
+}
+function posOnRoute(route,prog){
+  const target=route.len*prog;
+  const c=route.cum;
+  for(let i=1;i<c.length;i++){
+    if(c[i]>=target){
+      const seg=c[i]-c[i-1]||1e-6;
+      const f=(target-c[i-1])/seg;
+      const A=route.pts[i-1],B=route.pts[i];
+      return [A[0]+(B[0]-A[0])*f, A[1]+(B[1]-A[1])*f];
+    }
+  }
+  return route.pts[route.pts.length-1];
+}
+
+/* ---------- Needs ---------- */
+function spawnNeed(forceUrg){
+  const cat=pick(CATKEYS);
+  const z=pick(ZONES);
+  const urg=forceUrg||(Math.random()<0.34?3:Math.random()<0.6?2:1);
+  const qty=Math.round(rnd(urg===3?40:20, urg===3?260:160)/10)*10;
+  const n={
+    id:nid++, cat, urg, qty,
+    lat:z.lat+rnd(-.006,.006), lng:z.lng+rnd(-.008,.008),
+    zone:z.name, who:pick(ORGS[cat]),
+    created:sim.t, status:'open', vehicle:null, marker:null
+  };
+  needs.push(n);
+  drawNeed(n);
+  logEvent('need',n);
+  return n;
+}
+function drawNeed(n){
+  const c=URG[n.urg].raw;
+  const crit=n.urg===3?'crit':'';
+  const html=`<div class="need-mk ${crit} ${n.status==='served'?'served':''}" style="color:${c};width:24px;height:24px">
+      <div class="ring"></div><div class="core" style="background:${c}"></div></div>`;
+  if(n.marker){ n.marker.setIcon(L.divIcon({className:'',html,iconSize:[24,24],iconAnchor:[12,12]})); return; }
+  n.marker=L.marker([n.lat,n.lng],{icon:L.divIcon({className:'',html,iconSize:[24,24],iconAnchor:[12,12]})});
+  n.marker.bindPopup(()=>`<b>${n.who}</b><br>Needs ${n.qty} &times; ${CATS[n.cat].label}<br><span style="color:${c}">${URG[n.urg].l}</span> &middot; ${n.zone}`);
+  n.marker.addTo(needLayer);
+}
+
+/* ---------- Dispatch optimization ---------- */
+function score(v,n){
+  const d=km([v.lat,v.lng],[n.lat,n.lng]);
+  const proximity=Math.max(0,1-d/9);          // 9km horizon
+  const coverage=Math.min(1,v.cap/n.qty);
+  const urgency=n.urg/3;
+  const s=urgency*0.45 + proximity*0.35 + coverage*0.20;
+  return {s:Math.round(s*100), d, proximity, coverage, urgency};
+}
+function dispatchStep(){
+  let idle=vehicles.filter(v=>v.status==='idle');
+  if(!idle.length) return;
+  let open=needs.filter(n=>n.status==='open');
+  if(!open.length) return;
+
+  if(sim.mode==='optimized'){
+    // urgency-first, then best vehicle by blended score
+    open.sort((a,b)=> b.urg-a.urg || a.created-b.created);
+    for(const n of open){
+      idle=vehicles.filter(v=>v.status==='idle');
+      if(!idle.length) break;
+      let best=null,bs=null;
+      for(const v of idle){
+        const sc=score(v,n);
+        if(!best||sc.s>bs.s){best=v;bs=sc;}
+      }
+      assign(best,n,bs);
+    }
+  } else {
+    // first-come-first-served: oldest need to nearest free unit, ignores urgency
+    open.sort((a,b)=> a.created-b.created);
+    for(const n of open){
+      idle=vehicles.filter(v=>v.status==='idle');
+      if(!idle.length) break;
+      let best=null,bd=1e9;
+      for(const v of idle){const d=km([v.lat,v.lng],[n.lat,n.lng]); if(d<bd){bd=d;best=v;}}
+      assign(best,n,score(best,n));
+    }
+  }
+}
+function assign(v,n,sc){
+  v.status='enroute'; v.need=n; v.matchScore=sc.s; v.matchDetail=sc;
+  v.route=buildRoute([v.lat,v.lng],[n.lat,n.lng]);
+  v.prog=0; v.dur=Math.max(34, Math.min(150, v.route.len/v.kmh*60*2.2));
+  n.status='assigned'; n.vehicle=v; n.assigned=sim.t;
+  kpi.dispatches++;
+  drawNeed(n);
+  drawRoute(v);
+  drawVehicle(v);
+  logEvent('dispatch',{v,n,sc});
+}
+function drawRoute(v){
+  if(v.routeLine){routeLayer.removeLayer(v.routeLine);}
+  if(!v.route)return;
+  const col=v.status==='returning'?'#5c6e82':'#4da3ff';
+  const dash=v.status==='returning'?'2 7':'1 8';
+  v.routeLine=L.polyline(v.route.pts,{color:col,weight:2,opacity:.55,dashArray:dash}).addTo(routeLayer);
+}
+function drawVehicle(v){
+  const cls=v.status==='returning'?'returning':'';
+  const html=`<div class="veh-mk ${cls}">${catIcon(v.need?v.need.cat:'transport', v.status==='returning'?'#3a4655':'#2a6fdb',13)}</div>`;
+  if(v.marker){v.marker.setLatLng([v.lat,v.lng]); v.marker.setIcon(L.divIcon({className:'',html,iconSize:[22,16],iconAnchor:[11,8]})); return;}
+  v.marker=L.marker([v.lat,v.lng],{icon:L.divIcon({className:'',html,iconSize:[22,16],iconAnchor:[11,8]}),zIndexOffset:1000});
+  v.marker.bindPopup(()=>`<b>${v.name}</b><br>${v.status==='enroute'?('Delivering to '+v.need.who):v.status==='returning'?'Returning to base':'Standby'}`);
+  v.marker.addTo(vehLayer);
+}
+function removeRoute(v){ if(v.routeLine){routeLayer.removeLayer(v.routeLine); v.routeLine=null;} }
+
+/* ---------- Movement ---------- */
+function moveVehicles(dtTicks){
+  for(const v of vehicles){
+    if(v.status!=='enroute' && v.status!=='returning') continue;
+    v.prog += dtTicks/v.dur;
+    if(v.prog>=1){
+      v.prog=1;
+      const end=v.route.pts[v.route.pts.length-1];
+      v.lat=end[0]; v.lng=end[1];
+      v.marker.setLatLng([v.lat,v.lng]);
+      if(v.status==='enroute'){
+        // delivered
+        const n=v.need;
+        n.status='served'; n.served=sim.t;
+        kpi.reached+=n.qty;
+        kpi.resp.push(sim.t-n.created);
+        drawNeed(n);
+        logEvent('delivered',{v,n});
+        // schedule fade/remove of need marker
+        const mk=n.marker;
+        setTimeout(()=>{ if(mk) needLayer.removeLayer(mk); },2600);
+        // return to home
+        removeRoute(v);
+        v.status='returning';
+        v.route=buildRoute([v.lat,v.lng],[v.home.lat,v.home.lng]);
+        v.prog=0; v.dur=Math.max(30,Math.min(120, v.route.len/v.kmh*60*2.0));
+        v.need=null;
+        drawRoute(v); drawVehicle(v);
+      } else {
+        // arrived home -> idle
+        removeRoute(v);
+        v.status='idle'; v.route=null; v.matchScore=null;
+        drawVehicle(v);
+      }
+    } else {
+      const p=posOnRoute(v.route,v.prog);
+      v.lat=p[0]; v.lng=p[1];
+      v.marker.setLatLng([v.lat,v.lng]);
+    }
+  }
+}
+
+/* ---------- Event log ---------- */
+function logEvent(type,data){
+  let e={id:evid++, type, t:sim.t};
+  if(type==='need'){
+    const n=data; e.html=`<span class="ttl">New <b>${URG[n.urg].l.toLowerCase()}</b> need reported</span>
+      <div class="det">${n.who} &middot; ${n.qty} ${stripTags(CATS[n.cat].label)} &middot; ${n.zone}</div>`;
+    e.color=URG[n.urg].raw; e.cat=n.cat;
+  } else if(type==='dispatch'){
+    const {v,n,sc}=data;
+    e.html=`<span class="ttl">${v.name} dispatched to ${n.who}<span class="score">score ${sc.s}</span></span>
+      <div class="det">urgency ${Math.round(sc.urgency*100)}% &middot; proximity ${Math.round(sc.proximity*100)}% &middot; ${sc.d.toFixed(1)}km</div>`;
+    e.color='#4da3ff'; e.cat=n.cat;
+  } else if(type==='delivered'){
+    const {v,n}=data;
+    e.html=`<span class="ttl">Delivered to ${n.who}</span>
+      <div class="det">${v.name} &middot; ${n.qty} ${stripTags(CATS[n.cat].label)} &middot; response ${Math.round(sim.t-n.created)}min</div>`;
+    e.color='#3ddc97'; e.cat=n.cat;
+  }
+  feed.unshift(e);
+  if(feed.length>40) feed.pop();
+  pushFeedNode(e);
+}
+function stripTags(s){return s.replace(/&amp;/g,'&');}
+
+/* ---------- Rendering ---------- */
+/* Feed is built incrementally: each new event is prepended as its own node so
+   the entrance animation plays once (rebuilding innerHTML every frame would
+   reset the animation and keep items invisible). */
+function feedNode(e){
+  const ic = e.type==='dispatch'
+    ? `<svg viewBox="0 0 24 24" fill="none" stroke="${e.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`
+    : e.type==='delivered'
+    ? `<svg viewBox="0 0 24 24" fill="none" stroke="${e.color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><path d="M20 6 9 17l-5-5"/></svg>`
+    : catIcon(e.cat,e.color,14);
+  const div=document.createElement('div');
+  div.className='ev';
+  div.innerHTML=`<div class="stripe" style="background:${e.color}"></div>
+      <div class="ico" style="background:${hexA(e.color,.13)}">${ic}</div>
+      <div class="body">${e.html}</div>
+      <div class="time">${clock(e.t).slice(1)}</div>`;
+  return div;
+}
+function pushFeedNode(e){
+  const f=document.getElementById('feed');
+  if(!f) return;
+  f.insertBefore(feedNode(e), f.firstChild);
+  while(f.children.length>40) f.removeChild(f.lastChild);
+}
+function hexA(c,a){
+  if(c.startsWith('#')){const r=parseInt(c.slice(1,3),16),g=parseInt(c.slice(3,5),16),b=parseInt(c.slice(5,7),16);return `rgba(${r},${g},${b},${a})`;}
+  return c;
+}
+
+function renderFleet(){
+  const body=document.getElementById('fleetBody');
+  const deployed=vehicles.filter(v=>v.status!=='idle').length;
+  document.getElementById('fleetTag').textContent=`${deployed} of ${vehicles.length} deployed`;
+  body.innerHTML=vehicles.map(v=>{
+    const stClass=v.status;
+    const stLabel=v.status==='enroute'?'En route':v.status==='returning'?'Returning':'Standby';
+    const target=v.need?`<span class="td-target">${v.need.who}</span>`:`<span class="td-target none">&mdash;</span>`;
+    const prio=v.need?`<span class="urgtag ${URG[v.need.urg].k}">${URG[v.need.urg].l}</span>`:'<span class="td-target none">&mdash;</span>';
+    const loadPct=v.need?Math.min(100,Math.round(v.cap/v.need.qty*100)):0;
+    const load=v.need?`<div class="bar"><i style="width:${loadPct}%"></i></div>`:'<span class="td-target none">&mdash;</span>';
+    let eta='&mdash;';
+    if(v.status==='enroute'){const rem=Math.max(0,(1-v.prog)*v.dur); eta=`<span class="eta">${Math.round(rem*0.6)+1}min</span>`;}
+    else if(v.status==='returning') eta='<span class="eta" style="color:var(--dim)">rtb</span>';
+    const match=v.matchScore?`<span style="font-family:'IBM Plex Mono';color:var(--accent)">${v.matchScore}</span>`:'<span class="td-target none">&mdash;</span>';
+    const vc = v.need?CATS[v.need.cat].color:'#5c6e82';
+    return `<tr>
+      <td><span class="unit-name"><span class="vdot" style="background:${vc}"></span>${v.name}</span></td>
+      <td><span class="st ${stClass}">${stLabel}</span></td>
+      <td>${target}</td>
+      <td>${prio}</td>
+      <td>${load}</td>
+      <td>${eta}</td>
+      <td>${match}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderKPIs(){
+  const open=needs.filter(n=>n.status!=='served').length;
+  const reached=kpi.reached;
+  const resp=kpi.resp.length?Math.round(kpi.resp.reduce((a,b)=>a+b,0)/kpi.resp.length):0;
+  const busy=vehicles.filter(v=>v.status!=='idle').length;
+  const util=Math.round(busy/vehicles.length*100);
+
+  document.getElementById('kOpen').textContent=open;
+  document.getElementById('kReached').textContent=reached.toLocaleString('en-US');
+  document.getElementById('kResp').innerHTML=resp+'<span class="u">min</span>';
+  document.getElementById('kUtil').innerHTML=util+'<span class="u">%</span>';
+
+  // deltas
+  setDelta('dOpen', open, prev.open, true);
+  setDelta('dResp', resp, prev.resp, true);
+  setDelta('dUtil', util, prev.util, false);
+  prev.open=open; prev.resp=resp; prev.util=util;
+}
+function setDelta(id,val,old,lowerBetter){
+  const el=document.getElementById(id);
+  if(old===null||val===old){el.className='delta flat';el.textContent='&mdash;';el.innerHTML='&mdash;';return;}
+  const up=val>old;
+  const good = lowerBetter? !up : up;
+  el.className='delta '+(good?'good':'bad');
+  el.innerHTML=(up?'&uarr; ':'&darr; ')+Math.abs(val-old);
+}
+
+/* ---------- Chart ---------- */
+function drawChart(){
+  const cv=document.getElementById('chart');
+  const dpr=window.devicePixelRatio||1;
+  const w=cv.clientWidth, h=cv.clientHeight;
+  cv.width=w*dpr; cv.height=h*dpr;
+  const ctx=cv.getContext('2d'); ctx.scale(dpr,dpr);
+  ctx.clearRect(0,0,w,h);
+  if(history.length<2) return;
+  const maxOpen=Math.max(6,...history.map(p=>p.open));
+  const maxReach=Math.max(50,...history.map(p=>p.reached));
+  // grid
+  ctx.strokeStyle='rgba(120,135,153,.12)'; ctx.lineWidth=1;
+  for(let i=0;i<=3;i++){const y=h*i/3+.5; ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+  const line=(key,max,color,fill)=>{
+    ctx.beginPath();
+    history.forEach((p,i)=>{
+      const x=w*i/(history.length-1);
+      const y=h-6-(p[key]/max)*(h-12);
+      i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+    });
+    if(fill){
+      const last=w; ctx.lineTo(last,h); ctx.lineTo(0,h); ctx.closePath();
+      const g=ctx.createLinearGradient(0,0,0,h); g.addColorStop(0,hexA(color,.22)); g.addColorStop(1,hexA(color,0));
+      ctx.fillStyle=g; ctx.fill();
+      ctx.beginPath();
+      history.forEach((p,i)=>{const x=w*i/(history.length-1);const y=h-6-(p[key]/max)*(h-12);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+    }
+    ctx.strokeStyle=color; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
+  };
+  line('reached',maxReach,'#3ddc97',true);
+  line('open',maxOpen,'#ff5d6c',false);
+}
+
+/* ---------- Main loop ---------- */
+let lastSpawn=0, nextSpawnGap=0;
+function tick(){
+  if(sim.running){
+    const dtTicks=sim.speed*TIME_SCALE;   // ticks of motion per frame
+    sim.t += 0.6*sim.speed*TIME_SCALE;    // sim minutes
+    tickCount++;
+
+    // spawn needs over time
+    if(sim.t-lastSpawn>=nextSpawnGap){
+      spawnNeed();
+      lastSpawn=sim.t;
+      nextSpawnGap=rnd(7,18);
+    }
+    dispatchStep();
+    moveVehicles(dtTicks);
+
+    // history sampling
+    if(tickCount%6===0){
+      history.push({open:needs.filter(n=>n.status!=='served').length, reached:kpi.reached});
+      if(history.length>70) history.shift();
+    }
+    document.getElementById('simClock').textContent=clock(sim.t);
+  }
+  renderKPIs(); renderFleet(); drawChart();
+  requestAnimationFrame(tick);
+}
+
+/* ---------- Controls ---------- */
+function setRunning(r){
+  sim.running=r;
+  document.getElementById('playTxt').textContent=r?'Pause':'Start';
+  document.getElementById('playIco').innerHTML=r?'<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>':'<path d="M8 5v14l11-7z"/>';
+}
+document.getElementById('playBtn').onclick=()=>setRunning(!sim.running);
+document.getElementById('speedSeg').onclick=e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  sim.speed=+b.dataset.sp;
+  [...e.currentTarget.children].forEach(x=>x.classList.toggle('on',x===b));
+};
+document.getElementById('modeSeg').onclick=e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  sim.mode=b.dataset.mode;
+  [...e.currentTarget.children].forEach(x=>x.classList.toggle('on',x===b));
+  const banner=document.getElementById('modeBanner');
+  const txt=document.getElementById('modeBannerTxt');
+  const dot=banner.querySelector('.bdot');
+  if(sim.mode==='optimized'){
+    dot.style.background='var(--green)';
+    txt.innerHTML='<b>Optimized dispatch.</b> Units routed by urgency, distance and capacity.';
+  } else {
+    dot.style.background='var(--amber)';
+    txt.innerHTML='<b>First come, first served.</b> Oldest request to nearest free unit. Watch response time rise.';
+  }
+};
+document.getElementById('injectBtn').onclick=()=>{ spawnNeed(3); if(!sim.running) setRunning(true); };
+document.getElementById('resetBtn').onclick=()=>resetSim();
+
+/* ---------- Boot / seed ---------- */
+function seed(){
+  // a few starting needs across zones so the engine acts immediately
+  const seeds=[[3,'medical'],[3,'water'],[2,'shelter'],[2,'food'],[1,'power'],[3,'transport'],[2,'water']];
+  seeds.forEach(([u,c])=>{
+    const z=pick(ZONES);
+    const qty=Math.round(rnd(u===3?40:20,u===3?240:150)/10)*10;
+    const n={id:nid++,cat:c,urg:u,qty,lat:z.lat+rnd(-.006,.006),lng:z.lng+rnd(-.008,.008),zone:z.name,who:pick(ORGS[c]),created:0,status:'open',vehicle:null,marker:null};
+    needs.push(n); drawNeed(n); logEvent('need',n);
+  });
+  history.push({open:needs.length,reached:0});
+}
+function resetSim(){
+  needs.forEach(n=>{if(n.marker)needLayer.removeLayer(n.marker);});
+  vehicles.forEach(v=>{if(v.marker)vehLayer.removeLayer(v.marker);removeRoute(v);});
+  needs=[];feed=[];history=[];nid=1;evid=1;
+  document.getElementById('feed').innerHTML='';
+  kpi={reached:0,dispatches:0,resp:[]};
+  prev={open:null,resp:null,util:null};
+  sim.t=0; tickCount=0; lastSpawn=0; nextSpawnGap=rnd(6,12);
+  makeFleet();
+  vehicles.forEach(v=>drawVehicle(v));
+  seed();
+  document.getElementById('simClock').textContent=clock(0);
+  setRunning(false);
+}
+
+initMap();
+makeFleet();
+vehicles.forEach(v=>drawVehicle(v));
+seed();
+nextSpawnGap=rnd(6,12);
+tick();
+</script>
+</body>
+</html>
